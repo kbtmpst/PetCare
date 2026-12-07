@@ -12,6 +12,9 @@ import { toISODate } from "../../../business/utils/format.js";
 // The Add / Edit pet form, shown inside a Modal.
 //   pet:     null when adding a new pet, or the pet being edited
 //   owners:  the registered customers, for the Owner dropdown (each has id, fullName, contactNumber)
+//   lockOwner: optional (default false). A customer can only register pets for themselves, so the page passes true
+//            and "owners" then holds just that customer. The owner is preselected and the dropdown cannot be changed.
+//            (The backend refuses any other owner anyway: this only avoids offering a choice that would fail.)
 //   onSave:  async function(form) -> { ok, errors }. The page does the saving.
 //   onClose: closes the modal without saving
 //
@@ -29,8 +32,10 @@ const EMPTY_FORM = {
 };
 
 // Converts a pet record into form values. Form inputs always work with strings.
-function toFormValues(pet) {
-  if (!pet) return EMPTY_FORM;
+// "onlyOwner" is the single owner a customer can choose (or null): a new pet starts with that owner already selected.
+function toFormValues(pet, onlyOwner = null) {
+  if (!pet)
+    return onlyOwner ? { ...EMPTY_FORM, customerId: onlyOwner.id } : EMPTY_FORM;
   return {
     customerId: pet.customerId,
     name: pet.name,
@@ -42,9 +47,17 @@ function toFormValues(pet) {
   };
 }
 
-export default function PetFormModal({ pet, owners, onSave, onClose }) {
+export default function PetFormModal({
+  pet,
+  owners,
+  lockOwner = false,
+  onSave,
+  onClose,
+}) {
   // STATE: what is typed in the form, the error messages, and whether we are saving right now.
-  const [form, setForm] = useState(() => toFormValues(pet));
+  const [form, setForm] = useState(() =>
+    toFormValues(pet, lockOwner && owners.length === 1 ? owners[0] : null),
+  );
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -131,6 +144,9 @@ export default function PetFormModal({ pet, owners, onSave, onClose }) {
             htmlFor="customerId"
             required
             error={errors.customerId}
+            hint={
+              lockOwner ? "Pets are registered under your account." : undefined
+            }
           >
             <select
               id="customerId"
@@ -138,6 +154,7 @@ export default function PetFormModal({ pet, owners, onSave, onClose }) {
               onChange={(event) =>
                 handleChange("customerId", event.target.value)
               }
+              disabled={lockOwner}
               className={inputClass(Boolean(errors.customerId))}
             >
               <option value="">Select an owner</option>

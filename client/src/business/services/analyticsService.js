@@ -1,7 +1,16 @@
 // BUSINESS LAYER: the calculations behind the Analytics page.
-// The page gives this file a date range; this file reads the real records through the repositories
-// (appointments, transactions, customers, services), keeps only the ones inside the range, and returns
-// numbers and chart-ready lists. Nothing here draws anything, and no figure is typed in by hand.
+// The page gives this file a date range; this file reads the REAL records from the backend (appointments,
+// transactions, customers, services), keeps only the ones inside the range, and returns numbers and
+// chart-ready lists. Nothing here draws anything, and no figure is typed in by hand.
+//
+// It is split in two so the Dashboard can reuse the calculation without reading the data twice:
+//   loadAnalyticsSources()              reads the four sources (4 requests, sent together)
+//   calculateAnalytics(sources, range)  the calculation (no requests)
+//   getAnalytics(range)                 both together (used by the Analytics page)
+//
+// Revenue always follows revenue.js: only PAID transactions, counted on the day they were paid. Appointments are
+// counted from appointments only, so a completed appointment is never counted twice. A completed appointment that
+// has not been paid yet still counts as a completed appointment, but adds no revenue until it is paid.
 //
 // How the records are linked (nothing is copied):
 //   appointment.serviceId   -> service     (the current service name)
@@ -9,12 +18,13 @@
 //
 // Dates are text like "2026-11-25" ("YYYY-MM-DD"). We compare and count them as text / by their year-month-day
 // parts and never with new Date("2026-11-25"), which can shift the day in some time zones.
-import * as appointmentRepository from "../../data/repositories/appointmentRepository.js";
-import * as transactionRepository from "../../data/repositories/transactionRepository.js";
-import * as customerRepository from "../../data/repositories/customerRepository.js";
-import * as serviceRepository from "../../data/repositories/serviceRepository.js";
-import { APPOINTMENT_STATUSES } from "./appointmentService.js";
+import * as appointmentApiRepository from "../../data/repositories/appointmentApiRepository.js";
+import * as customerApiRepository from "../../data/repositories/customerApiRepository.js";
+import * as serviceApiRepository from "../../data/repositories/serviceApiRepository.js";
+import * as transactionApiService from "./transactionApiService.js";
+import { APPOINTMENT_STATUSES } from "./appointmentApiService.js";
 import { PAYMENT_METHODS } from "../validators/transactionValidator.js";
+import { getRevenueBetween, roundMoney, sumAmounts } from "../utils/revenue.js";
 import { toISODate } from "../utils/format.js";
 
 // The choices of the date range dropdown. The default one is listed first in the page.
@@ -248,14 +258,29 @@ function inRange(date, range) {
 //   paymentBreakdown      [{ name, value, count }]                PAID transactions per payment method (value = pesos)
 //   has                   { revenue, appointments, popularServices, payments }  false = show the empty state
 export async function getAnalytics(range) {
-  const [allAppointments, allTransactions, customers, services] =
-    await Promise.all([
-      appointmentRepository.getAppointments(),
-      transactionRepository.getTransactions(),
-      customerRepository.getCustomers(),
-      serviceRepository.getServices(),
-    ]);
+  return calculateAnalytics(await loadAnalyticsSources(), range);
+}
 
+// Reads the four sources together. If ANY request fails the error is thrown (no partial numbers are shown).
+// Returns { appointments, transactions, customers, services }.
+export async function loadAnalyticsSources() {
+  const [appointments, transactions, customers, services] = await Promise.all([
+    appointmentApiRepository.getAppointments(),
+    transactionApiService.getTransactions(),
+    customerApiRepository.getCustomers(),
+    serviceApiRepository.getServices(),
+  ]);
+  return { appointments, transactions, customers, services };
+}
+
+// The calculation itself: sources (from loadAnalyticsSources) + a range (from resolveDateRange) -> the numbers.
+export function calculateAnalytics(sources, range) {
+  const {
+    appointments: allAppointments,
+    transactions: allTransactions,
+    customers,
+    services,
+  } = sources;
   const granularity = chooseGranularity(range.days);
 
   // ---- Appointments inside the range (by appointment date)
@@ -266,16 +291,14 @@ export async function getAnalytics(range) {
     (appointment) => appointment.status === "Completed",
   );
 
-  // ---- Revenue: PAID transactions only, counted on the day they were paid.
+  // ---- Revenue: PAID transactions only, counted on the day they were paid (the rule lives in revenue.js).
   // Pending payments are not revenue yet, and refunded payments were given back.
-  const paidTransactions = allTransactions.filter(
-    (transaction) =>
-      transaction.status === "Paid" && inRange(transaction.paidDate, range),
+  const paidTransactions = getRevenueBetween(
+    allTransactions,
+    range.start,
+    range.end,
   );
-  const totalRevenue = paidTransactions.reduce(
-    (sum, transaction) => sum + transaction.amount,
-    0,
-  );
+  const totalRevenue = sumAmounts(paidTransactions);
 
   // ---- Customers
   const newCustomers = customers.filter((customer) =>
@@ -310,6 +333,7 @@ export async function getAnalytics(range) {
       transaction.amount,
     );
   }
+  for (const bucket of revenueTrend) bucket.value = roundMoney(bucket.value);
 
   const appointmentTrend = makeEmptyBuckets(range, granularity);
   for (const appointment of appointments) {
@@ -358,10 +382,7 @@ export async function getAnalytics(range) {
       );
       return {
         name: method,
-        value: matching.reduce(
-          (sum, transaction) => sum + transaction.amount,
-          0,
-        ),
+        value: sumAmounts(matching),
         count: matching.length,
       };
     })

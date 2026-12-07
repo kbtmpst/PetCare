@@ -4,28 +4,35 @@ import PageHeader from "../components/ui/PageHeader.jsx";
 import StatCard from "../components/ui/StatCard.jsx";
 import Button from "../components/ui/Button.jsx";
 import ConfirmDialog from "../components/ui/ConfirmDialog.jsx";
-import MessageDialog from "../components/ui/MessageDialog.jsx";
 import NoticeBanner from "../components/ui/NoticeBanner.jsx";
 import ServiceFilters from "../components/services/ServiceFilters.jsx";
 import ServiceTable from "../components/services/ServiceTable.jsx";
 import ServiceFormModal from "../components/services/ServiceFormModal.jsx";
 import ServiceDetailsModal from "../components/services/ServiceDetailsModal.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 import {
   SERVICE_STATUS_FILTERS,
-  checkServiceDeletion,
+  canManageServices,
   createService,
-  deleteService,
   filterServices,
   getServiceList,
   getServiceSummary,
+  setServiceStatus,
   updateService,
-} from "../../business/services/serviceService.js";
+} from "../../business/services/serviceApiService.js";
 import { SERVICE_STATUSES } from "../../business/validators/serviceValidator.js";
 import { formatCurrency } from "../../business/utils/format.js";
 
 const NO_FILTERS = { search: "", status: "" };
+const SAVE_FAILED_MESSAGE =
+  "Something went wrong while saving. Please try again.";
 
 export default function Services() {
+  // ---- Who is looking at the page? Only the admin may change services; staff can only look. -----
+  const { user } = useAuth();
+  const role = user?.role;
+  const canManage = canManageServices(role);
+
   // ---- STATE: everything this page needs to remember --------------------------------------------
   const [services, setServices] = useState([]); // the full list from the business layer
   const [loading, setLoading] = useState(true);
@@ -36,21 +43,45 @@ export default function Services() {
   const [showForm, setShowForm] = useState(false); // is the add/edit form open?
   const [editingService, setEditingService] = useState(null); // null = adding a new service
   const [selectedId, setSelectedId] = useState(null); // which service's details are open
-  const [deleteTarget, setDeleteTarget] = useState(null); // which service we are asking to delete
-  const [blockedMessage, setBlockedMessage] = useState(null); // { title, text } when a delete is not allowed
+  const [statusTarget, setStatusTarget] = useState(null); // which service we are asking to make inactive
+  const [changingStatus, setChangingStatus] = useState(false); // true while an on/off change is being sent
   const [notice, setNotice] = useState(null); // { type: "success" | "error", text } message banner
 
-  // ---- Load data once when the page opens -------------------------------------------------------
-  useEffect(() => {
+  // ---- Load data when the page opens (and again when "Try again" is clicked) --------------------
+  function loadServices() {
+    setLoading(true);
+    setLoadError("");
     getServiceList()
       .then(setServices)
-      .catch(() => setLoadError("Could not load services. Please try again."))
+      .catch((error) => {
+        // The messages of ApiError are written for users ("Cannot reach the server..."). Anything else is generic.
+        setLoadError(
+          error?.name === "ApiError"
+            ? error.message
+            : "Could not load services. Please try again.",
+        );
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }
+
+  useEffect(() => {
+    loadServices();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Helpers ----------------------------------------------------------------------------------
-  async function reloadServices() {
-    setServices(await getServiceList());
+
+  // After every change we read the list again, so the appointment counts and the summary cards stay correct.
+  // If only that refresh fails, the change itself was saved, and the message says so.
+  async function refreshAfterChange(successText) {
+    try {
+      setServices(await getServiceList());
+      setNotice({ type: "success", text: successText });
+    } catch {
+      setNotice({
+        type: "error",
+        text: `${successText} However, the list could not be refreshed. Please reload the page.`,
+      });
+    }
   }
 
   function openNewForm() {
@@ -73,58 +104,78 @@ export default function Services() {
 
   // Called by the form. Returns the result so the form can show error messages.
   async function handleSave(form) {
-    const result = editingService
-      ? await updateService(editingService.id, form)
-      : await createService(form);
+    const isEditing = Boolean(editingService);
 
-    if (result.ok) {
-      await reloadServices();
-      setNotice({
-        type: "success",
-        text: `Service "${result.service.name}" ${editingService ? "updated" : "added"}.`,
-      });
-      closeForm();
+    let result;
+    try {
+      result = isEditing
+        ? await updateService(editingService.id, form, role)
+        : await createService(form, role);
+    } catch {
+      return { ok: false, errors: { general: SAVE_FAILED_MESSAGE } };
     }
+    if (!result.ok) return result;
+
+    await refreshAfterChange(
+      `Service "${result.service.name}" ${isEditing ? "updated" : "added"}.`,
+    );
+    closeForm();
     return result;
   }
 
-  // Step 1 of deleting: ask the business layer if it is allowed. If not, explain why. If yes, ask to confirm.
-  async function askToDelete(service) {
+  // Making a service inactive asks "are you sure?" first. Making it active again just does it.
+  function askToChangeStatus(service) {
     setSelectedId(null); // close the details window if it was open
-    const check = await checkServiceDeletion(service.id);
-    if (check.allowed) {
-      setDeleteTarget(service);
+    if (service.active) {
+      setStatusTarget(service);
     } else {
-      setBlockedMessage({
-        title: "Service cannot be deleted",
-        text: check.reason,
-      });
+      changeStatus(service);
     }
   }
 
-  // Step 2 of deleting: the user confirmed.
-  async function handleConfirmDelete() {
-    const target = deleteTarget;
-    setDeleteTarget(null);
+  async function changeStatus(service) {
+    if (changingStatus) return; // ignore a second click while the first change is still being sent
+    setStatusTarget(null);
+    setChangingStatus(true);
 
-    const result = await deleteService(target.id);
+    const newStatus = service.active ? "Inactive" : "Active";
+    let result;
+    try {
+      result = await setServiceStatus(service.id, newStatus, role);
+    } catch {
+      result = { ok: false, errors: { general: SAVE_FAILED_MESSAGE } };
+    }
+
     if (result.ok) {
-      await reloadServices();
-      setNotice({
-        type: "success",
-        text: `Service "${target.name}" was deleted.`,
-      });
+      await refreshAfterChange(
+        `Service "${service.name}" is now ${newStatus.toLowerCase()}.`,
+      );
     } else {
-      setBlockedMessage({
-        title: "Service cannot be deleted",
-        text: result.error,
+      setNotice({
+        type: "error",
+        text:
+          result.errors.general ||
+          result.errors.status ||
+          "The status could not be changed.",
       });
     }
+    setChangingStatus(false);
   }
 
   // ---- Loading and error screens ----------------------------------------------------------------
-  if (loadError) return <p className="text-sm text-red-700">{loadError}</p>;
   if (loading) return <p className="text-sm text-muted">Loading services...</p>;
+  if (loadError) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-red-700" role="alert">
+          {loadError}
+        </p>
+        <Button variant="secondary" onClick={loadServices}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
   // ---- Values worked out from state on every render ---------------------------------------------
   const summary = getServiceSummary(services);
@@ -132,21 +183,29 @@ export default function Services() {
   const hasFilters = filters.search !== "" || filters.status !== "";
   const selectedService = services.find((service) => service.id === selectedId);
 
-  const emptyMessage =
-    services.length === 0
+  let emptyMessage = "No services match your search or filters.";
+  if (services.length === 0) {
+    emptyMessage = canManage
       ? "No services yet. Click “Add Service” to create the first one."
-      : "No services match your search or filters.";
+      : "No services have been added yet.";
+  }
 
   return (
     <>
       <PageHeader
         title="Services"
-        subtitle="Manage the grooming services you offer, with their prices and durations."
+        subtitle={
+          canManage
+            ? "Manage the grooming services you offer, with their prices and durations."
+            : "The grooming services offered, with their prices and durations (view only)."
+        }
       >
-        <Button onClick={openNewForm} className="w-full sm:w-auto">
-          <Plus size={18} />
-          Add Service
-        </Button>
+        {canManage && (
+          <Button onClick={openNewForm} className="w-full sm:w-auto">
+            <Plus size={18} />
+            Add Service
+          </Button>
+        )}
       </PageHeader>
 
       <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
@@ -195,14 +254,15 @@ export default function Services() {
         <ServiceTable
           services={visibleServices}
           emptyMessage={emptyMessage}
+          canManage={canManage}
           onView={(service) => setSelectedId(service.id)}
           onEdit={openEditForm}
-          onDelete={askToDelete}
+          onToggleStatus={askToChangeStatus}
         />
       </div>
 
       {/* Pop-ups. Each one is only on the screen while its state says it should be. */}
-      {showForm && (
+      {canManage && showForm && (
         <ServiceFormModal
           service={editingService}
           statuses={SERVICE_STATUSES}
@@ -214,28 +274,21 @@ export default function Services() {
       {selectedService && (
         <ServiceDetailsModal
           service={selectedService}
+          canManage={canManage}
           onClose={() => setSelectedId(null)}
           onEdit={openEditForm}
-          onDelete={askToDelete}
+          onToggleStatus={askToChangeStatus}
         />
       )}
 
-      {deleteTarget && (
+      {canManage && statusTarget && (
         <ConfirmDialog
-          title="Delete service?"
-          message={`Delete "${deleteTarget.name}"? This cannot be undone.`}
-          confirmLabel="Delete Service"
-          cancelLabel="Keep Service"
-          onConfirm={handleConfirmDelete}
-          onCancel={() => setDeleteTarget(null)}
-        />
-      )}
-
-      {blockedMessage && (
-        <MessageDialog
-          title={blockedMessage.title}
-          message={blockedMessage.text}
-          onClose={() => setBlockedMessage(null)}
+          title="Make service inactive?"
+          message={`"${statusTarget.name}" will no longer appear when booking a new appointment. You can make it active again at any time.`}
+          confirmLabel="Make Inactive"
+          cancelLabel="Keep Active"
+          onConfirm={() => changeStatus(statusTarget)}
+          onCancel={() => setStatusTarget(null)}
         />
       )}
     </>

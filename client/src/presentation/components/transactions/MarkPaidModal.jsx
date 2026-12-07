@@ -7,7 +7,8 @@ import { formatCurrency } from "../../../business/utils/format.js";
 // A small form that asks how the customer paid, then marks the transaction as Paid.
 //   transaction: the pending transaction
 //   methods:     the choices for the Payment Method dropdown (["Cash", "GCash", "Card"])
-//   onSave:      async function(form) -> { ok, errors }. The page does the saving.
+//   onSave:      async function(form) -> { ok, errors, ignored }. The page does the saving.
+//                ignored: true means the page was already busy with another change and did nothing.
 //   onClose:     closes the modal without saving
 export default function MarkPaidModal({
   transaction,
@@ -22,9 +23,21 @@ export default function MarkPaidModal({
 
   async function handleSubmit(event) {
     event.preventDefault(); // stop the browser from reloading the page
+    if (saving) return; // a second submit while the first is still being sent
     setSaving(true);
-    const result = await onSave({ paymentMethod }); // the page saves it; the business layer validates it
+    let result;
+    try {
+      result = await onSave({ paymentMethod }); // the page saves it; the business layer validates it
+    } catch {
+      result = {
+        ok: false,
+        errors: {
+          general: "Something went wrong while saving. Please try again.",
+        },
+      };
+    }
     setSaving(false);
+    if (result.ignored) return; // nothing was sent, so there is nothing to report
     if (!result.ok) setErrors(result.errors || { general: result.error });
   }
 
@@ -47,7 +60,8 @@ export default function MarkPaidModal({
     >
       <form id="mark-paid-form" onSubmit={handleSubmit} noValidate>
         <p className="mb-4 text-sm text-muted">
-          {transaction.id} · {transaction.pet} ({transaction.customer}) ·{" "}
+          Transaction {transaction.id} · {transaction.pet} (
+          {transaction.customer}) ·{" "}
           <span className="font-medium text-ink">
             {formatCurrency(transaction.amount)}
           </span>

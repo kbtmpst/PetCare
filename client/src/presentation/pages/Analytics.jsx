@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CalendarDays, ClipboardCheck, Users, Wallet } from "lucide-react";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import StatCard from "../components/ui/StatCard.jsx";
+import Button from "../components/ui/Button.jsx";
 import DateRangeFilter from "../components/analytics/DateRangeFilter.jsx";
 import ChartCard from "../components/analytics/ChartCard.jsx";
 import TrendChart from "../components/analytics/TrendChart.jsx";
@@ -33,6 +34,7 @@ export default function Analytics() {
   const [filter, setFilter] = useState(DEFAULT_DATE_FILTER); // { preset, start, end }
   const [data, setData] = useState(null); // the analytics for the last valid range
   const [loadError, setLoadError] = useState("");
+  const [reloadCount, setReloadCount] = useState(0); // goes up by one each time "Try again" is clicked, to load again
 
   // Is the chosen range valid? (Only a half-filled or backwards custom range is not.)
   const resolved = resolveDateRange(filter);
@@ -50,14 +52,27 @@ export default function Analytics() {
         setData(result);
         setLoadError("");
       })
-      .catch(() => {
-        if (!cancelled)
-          setLoadError("Could not load analytics. Please try again.");
+      .catch((error) => {
+        // The messages of ApiError are written for users ("Cannot reach the server..."). Anything else is generic.
+        if (!cancelled) {
+          setLoadError(
+            error?.name === "ApiError"
+              ? error.message
+              : "Could not load analytics. Please try again.",
+          );
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [filter]);
+  }, [filter, reloadCount]);
+
+  // "Try again" after a failed load: clear the error and the old numbers, then load the same range again.
+  function handleRetry() {
+    setLoadError("");
+    setData(null);
+    setReloadCount((count) => count + 1);
+  }
 
   // ---- Filter actions ---------------------------------------------------------------------------
   function handlePresetChange(preset) {
@@ -74,7 +89,18 @@ export default function Analytics() {
   }
 
   // ---- Loading and error screens ----------------------------------------------------------------
-  if (loadError) return <p className="text-sm text-red-700">{loadError}</p>;
+  if (loadError) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-red-700" role="alert">
+          {loadError}
+        </p>
+        <Button variant="secondary" onClick={handleRetry}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
   if (!data) return <p className="text-sm text-muted">Loading analytics...</p>;
 
   const { stats, has } = data;

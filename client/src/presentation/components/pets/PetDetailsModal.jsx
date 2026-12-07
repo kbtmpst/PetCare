@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Modal from "../ui/Modal.jsx";
 import Button from "../ui/Button.jsx";
 import StatusBadge from "../ui/StatusBadge.jsx";
-import { getPetHistory } from "../../../business/services/petService.js";
+import { getPetHistory } from "../../../business/services/petApiService.js";
 import {
   formatAge,
   formatCurrency,
@@ -23,14 +23,31 @@ function Detail({ label, className = "", children }) {
 }
 
 // Shows everything about one pet, its owner, and its grooming history (the pet's past and upcoming appointments).
-export default function PetDetailsModal({ pet, onClose, onEdit, onDelete }) {
-  // STATE: the grooming history. null means "still loading".
+export default function PetDetailsModal({ pet, onClose, onEdit }) {
+  // STATE: the grooming history. null means "still loading". historyError is a message when loading failed.
   const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState("");
+
+  // Reads the history from the backend (used when the window opens and by the "Try again" button).
+  function loadHistory() {
+    setHistory(null);
+    setHistoryError("");
+    getPetHistory(pet.id)
+      .then(setHistory)
+      .catch((error) => {
+        // The messages of ApiError are written for users. Anything else gets a generic message.
+        setHistoryError(
+          error?.name === "ApiError"
+            ? error.message
+            : "Could not load the grooming history. Please try again.",
+        );
+      });
+  }
 
   // Load the history when the window opens (and again if it is opened for a different pet).
   useEffect(() => {
-    getPetHistory(pet.id).then(setHistory);
-  }, [pet.id]);
+    loadHistory();
+  }, [pet.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Modal
@@ -44,9 +61,6 @@ export default function PetDetailsModal({ pet, onClose, onEdit, onDelete }) {
           </Button>
           <Button variant="secondary" onClick={() => onEdit(pet)}>
             Edit
-          </Button>
-          <Button variant="danger-outline" onClick={() => onDelete(pet)}>
-            Delete
           </Button>
         </>
       }
@@ -81,7 +95,16 @@ export default function PetDetailsModal({ pet, onClose, onEdit, onDelete }) {
       </dl>
 
       <h3 className="mb-2 mt-6 text-sm font-semibold">Grooming History</h3>
-      {history === null ? (
+      {historyError ? (
+        <div className="space-y-3">
+          <p className="text-sm text-red-700" role="alert">
+            {historyError}
+          </p>
+          <Button variant="secondary" onClick={loadHistory}>
+            Try again
+          </Button>
+        </div>
+      ) : history === null ? (
         <p className="text-sm text-muted">Loading history...</p>
       ) : history.length === 0 ? (
         <p className="text-sm text-muted">

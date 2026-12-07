@@ -7,7 +7,7 @@ import {
   canCancel,
   canEdit,
   getNextStatusAction,
-} from "../../../business/services/appointmentService.js";
+} from "../../../business/services/appointmentApiService.js";
 import {
   formatCurrency,
   formatShortDate,
@@ -18,11 +18,13 @@ import {
 const thClass = "whitespace-nowrap px-4 py-3 font-semibold";
 const tdClass = "whitespace-nowrap px-4 py-3";
 
+// "role" is the logged-in user's role: it decides which action buttons are shown (the backend still checks every action).
 // The appointments table. On small screens the table keeps a minimum width and the card scrolls sideways,
 // so columns never get squeezed too narrow to read.
 export default function AppointmentTable({
   appointments,
   emptyMessage,
+  role,
   onView,
   onEdit,
   onStatusChange,
@@ -53,7 +55,10 @@ export default function AppointmentTable({
 
             <tbody className="divide-y divide-line">
               {appointments.map((appointment) => {
-                const nextAction = getNextStatusAction(appointment.status);
+                const nextAction = getNextStatusAction(
+                  appointment.status,
+                  role,
+                );
 
                 return (
                   <tr key={appointment.id} className="hover:bg-sage-50/60">
@@ -97,7 +102,7 @@ export default function AppointmentTable({
                         >
                           <Eye size={18} />
                         </IconButton>
-                        {canEdit(appointment.status) && (
+                        {canEdit(appointment.status, role) && (
                           <IconButton
                             label={`Edit ${appointment.id}`}
                             onClick={() => onEdit(appointment)}
@@ -105,7 +110,7 @@ export default function AppointmentTable({
                             <Pencil size={18} />
                           </IconButton>
                         )}
-                        {canCancel(appointment.status) && (
+                        {canCancel(appointment.status, role) && (
                           <IconButton
                             label={`Cancel ${appointment.id}`}
                             danger

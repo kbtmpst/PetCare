@@ -1,4 +1,4 @@
-import { Eye, Pencil, Trash2 } from "lucide-react";
+import { Eye, Pencil, Power, PowerOff } from "lucide-react";
 import Card from "../ui/Card.jsx";
 import IconButton from "../ui/IconButton.jsx";
 import ServiceStatusBadge from "./ServiceStatusBadge.jsx";
@@ -13,12 +13,15 @@ const tdClass = "whitespace-nowrap px-4 py-3";
 
 // The services table. On small screens it keeps a minimum width and the card scrolls sideways,
 // so the columns never get squeezed too narrow to read.
+//   canManage:      true for the admin. Staff only get the View button.
+//   onToggleStatus: switches a service between Active and Inactive (admin only)
 export default function ServiceTable({
   services,
   emptyMessage,
+  canManage,
   onView,
   onEdit,
-  onDelete,
+  onToggleStatus,
 }) {
   return (
     <Card bodyClassName="p-0">
@@ -68,19 +71,30 @@ export default function ServiceTable({
                       >
                         <Eye size={18} />
                       </IconButton>
-                      <IconButton
-                        label={`Edit ${service.name}`}
-                        onClick={() => onEdit(service)}
-                      >
-                        <Pencil size={18} />
-                      </IconButton>
-                      <IconButton
-                        label={`Delete ${service.name}`}
-                        danger
-                        onClick={() => onDelete(service)}
-                      >
-                        <Trash2 size={18} />
-                      </IconButton>
+                      {canManage && (
+                        <>
+                          <IconButton
+                            label={`Edit ${service.name}`}
+                            onClick={() => onEdit(service)}
+                          >
+                            <Pencil size={18} />
+                          </IconButton>
+                          <IconButton
+                            label={
+                              service.active
+                                ? `Make ${service.name} inactive`
+                                : `Make ${service.name} active`
+                            }
+                            onClick={() => onToggleStatus(service)}
+                          >
+                            {service.active ? (
+                              <PowerOff size={18} />
+                            ) : (
+                              <Power size={18} />
+                            )}
+                          </IconButton>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>

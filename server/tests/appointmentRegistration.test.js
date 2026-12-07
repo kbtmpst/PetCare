@@ -46,6 +46,7 @@ test("the appointment routes are mounted on the same router, in the same style, 
     'router.use("/customers", customerRoutes);',
     'router.use("/pets", petRoutes);',
     'router.use("/appointments", appointmentRoutes);',
+    'router.use("/transactions", transactionRoutes);',
     'router.use("/auth", authRoutes);',
   ]);
 });

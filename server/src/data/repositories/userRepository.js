@@ -110,3 +110,12 @@ export async function createAdmin({ email, passwordHash, fullName }) {
   );
   return result.insertId;
 }
+
+// Creates a staff account and returns its id.
+export async function createStaff({ email, passwordHash, fullName }) {
+  const [result] = await pool.query(
+    "INSERT INTO users (email, password_hash, role, full_name) VALUES (?, ?, 'staff', ?)",
+    [email, passwordHash, fullName],
+  );
+  return result.insertId;
+}

@@ -20,6 +20,7 @@ import {
 import PageHeader from "../components/ui/PageHeader.jsx";
 import Card from "../components/ui/Card.jsx";
 import StatCard from "../components/ui/StatCard.jsx";
+import Button from "../components/ui/Button.jsx";
 import AppointmentList from "../components/dashboard/AppointmentList.jsx";
 import { getDashboardData } from "../../business/services/dashboardService.js";
 import { formatCurrency, formatLongDate } from "../../business/utils/format.js";
@@ -35,16 +36,44 @@ const TOOLTIP_STYLE = {
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    getDashboardData()
-      .then(setData)
-      .catch(() => setError("Could not load the dashboard. Please try again."));
-  }, []);
+  // Loads the dashboard when the page opens, and again when "Try again" is clicked.
+  async function loadDashboard() {
+    setLoading(true);
+    setError("");
+    try {
+      setData(await getDashboardData());
+    } catch (caught) {
+      // The messages of ApiError are written for users ("Cannot reach the server..."). Anything else is generic.
+      setError(
+        caught?.name === "ApiError"
+          ? caught.message
+          : "Could not load the dashboard. Please try again.",
+      );
+    }
+    setLoading(false);
+  }
 
-  if (error) return <p className="text-sm text-red-700">{error}</p>;
-  if (!data) return <p className="text-sm text-muted">Loading dashboard...</p>;
+  useEffect(() => {
+    loadDashboard();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (loading)
+    return <p className="text-sm text-muted">Loading dashboard...</p>;
+  if (error) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-red-700" role="alert">
+          {error}
+        </p>
+        <Button variant="secondary" onClick={loadDashboard}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
   const {
     stats,

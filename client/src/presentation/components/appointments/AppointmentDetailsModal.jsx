@@ -5,7 +5,7 @@ import {
   canCancel,
   canEdit,
   getNextStatusAction,
-} from "../../../business/services/appointmentService.js";
+} from "../../../business/services/appointmentApiService.js";
 import {
   formatCurrency,
   formatShortDate,
@@ -24,15 +24,17 @@ function Detail({ label, className = "", children }) {
   );
 }
 
-// Shows everything about one appointment, with buttons for the actions that are allowed for its status.
+// Shows everything about one appointment, with buttons for the actions that are allowed for its status AND the
+// logged-in user's role ("role"). The backend still checks every action.
 export default function AppointmentDetailsModal({
   appointment,
+  role,
   onClose,
   onEdit,
   onStatusChange,
   onCancel,
 }) {
-  const nextAction = getNextStatusAction(appointment.status);
+  const nextAction = getNextStatusAction(appointment.status, role);
 
   return (
     <Modal
@@ -44,12 +46,12 @@ export default function AppointmentDetailsModal({
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
-          {canEdit(appointment.status) && (
+          {canEdit(appointment.status, role) && (
             <Button variant="secondary" onClick={() => onEdit(appointment)}>
               Edit
             </Button>
           )}
-          {canCancel(appointment.status) && (
+          {canCancel(appointment.status, role) && (
             <Button
               variant="danger-outline"
               onClick={() => onCancel(appointment)}

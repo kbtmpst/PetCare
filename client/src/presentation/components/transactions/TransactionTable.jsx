@@ -5,7 +5,7 @@ import TransactionStatusBadge from "./TransactionStatusBadge.jsx";
 import {
   canMarkPaid,
   canRefund,
-} from "../../../business/services/transactionService.js";
+} from "../../../business/services/transactionPageService.js";
 import {
   formatCurrency,
   formatShortDate,
@@ -17,10 +17,12 @@ const tdClass = "whitespace-nowrap px-4 py-3";
 
 // The transactions table. On small screens it keeps a minimum width and the card scrolls sideways,
 // so the columns never get squeezed too narrow to read.
-// Each row has View, and either "Mark as paid" (Pending) or "Refund" (Paid). Refunded rows only have View.
+// Each row has View, and either "Mark as paid" (Pending) or "Refund" (Paid, ADMIN ONLY: staff never see Refund).
+// Refunded rows only have View. "role" is the logged-in role; canRefund uses it.
 export default function TransactionTable({
   transactions,
   emptyMessage,
+  role,
   onView,
   onMarkPaid,
   onRefund,
@@ -77,22 +79,22 @@ export default function TransactionTable({
                   <td className="whitespace-nowrap px-4 py-2">
                     <div className="flex items-center justify-end gap-1">
                       <IconButton
-                        label={`View ${transaction.id}`}
+                        label={`View transaction ${transaction.id}`}
                         onClick={() => onView(transaction)}
                       >
                         <Eye size={18} />
                       </IconButton>
                       {canMarkPaid(transaction.status) && (
                         <IconButton
-                          label={`Mark ${transaction.id} as paid`}
+                          label={`Mark transaction ${transaction.id} as paid`}
                           onClick={() => onMarkPaid(transaction)}
                         >
                           <Check size={18} />
                         </IconButton>
                       )}
-                      {canRefund(transaction.status) && (
+                      {canRefund(transaction.status, role) && (
                         <IconButton
-                          label={`Refund ${transaction.id}`}
+                          label={`Refund transaction ${transaction.id}`}
                           danger
                           onClick={() => onRefund(transaction)}
                         >
