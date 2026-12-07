@@ -4,7 +4,7 @@ import TransactionStatusBadge from "./TransactionStatusBadge.jsx";
 import {
   canMarkPaid,
   canRefund,
-} from "../../../business/services/transactionService.js";
+} from "../../../business/services/transactionPageService.js";
 import {
   formatCurrency,
   formatShortDate,
@@ -23,9 +23,10 @@ function Detail({ label, className = "", children }) {
 }
 
 // Shows everything about one transaction. The customer, pet and service names were added by the business layer.
-// The buttons at the bottom only appear when the status allows them.
+// The buttons at the bottom only appear when the status and the role allow them (Refund is admin only).
 export default function TransactionDetailsModal({
   transaction,
+  role,
   onClose,
   onMarkPaid,
   onRefund,
@@ -45,7 +46,7 @@ export default function TransactionDetailsModal({
               Mark as Paid
             </Button>
           )}
-          {canRefund(transaction.status) && (
+          {canRefund(transaction.status, role) && (
             <Button
               variant="danger-outline"
               onClick={() => onRefund(transaction)}

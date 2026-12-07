@@ -17,12 +17,7 @@ function Detail({ label, className = "", children }) {
 
 // Shows everything about one customer, including the pets that belong to them.
 // "customer.pets" was added by the business layer: it is the list of pets whose customerId matches this customer.
-export default function CustomerDetailsModal({
-  customer,
-  onClose,
-  onEdit,
-  onDelete,
-}) {
+export default function CustomerDetailsModal({ customer, onClose, onEdit }) {
   return (
     <Modal
       title={customer.fullName}
@@ -35,9 +30,6 @@ export default function CustomerDetailsModal({
           </Button>
           <Button variant="secondary" onClick={() => onEdit(customer)}>
             Edit
-          </Button>
-          <Button variant="danger-outline" onClick={() => onDelete(customer)}>
-            Delete
           </Button>
         </>
       }

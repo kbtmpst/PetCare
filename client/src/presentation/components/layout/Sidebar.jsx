@@ -2,13 +2,17 @@ import { NavLink } from "react-router-dom";
 import {
   CalendarDays,
   LayoutDashboard,
+  LogOut,
   PawPrint,
   Receipt,
   Scissors,
   TrendingUp,
+  UserCircle,
   Users,
   X,
 } from "lucide-react";
+import { useAuth } from "../../context/AuthContext.jsx";
+import { canAccess } from "../../../business/services/accessService.js";
 
 const navItems = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -18,11 +22,16 @@ const navItems = [
   { to: "/services", label: "Services", icon: Scissors },
   { to: "/transactions", label: "Transactions", icon: Receipt },
   { to: "/analytics", label: "Analytics", icon: TrendingUp },
+  { to: "/profile", label: "My profile", icon: UserCircle },
 ];
 
 // Below 769px (mobile and tablet) the sidebar is a drawer that slides in over the page.
 // From 769px up (laptop and desktop) it is always visible.
 export default function Sidebar({ open, onClose }) {
+  const { user, logout } = useAuth();
+  // Each role only sees the pages it may open (the rules live in business/services/accessService.js).
+  const visibleItems = navItems.filter((item) => canAccess(user.role, item.to));
+
   return (
     <>
       {/* Dark overlay behind the drawer (drawer mode only) */}
@@ -65,7 +74,7 @@ export default function Sidebar({ open, onClose }) {
           className="flex-1 space-y-1 overflow-y-auto overscroll-contain p-3"
           aria-label="Main navigation"
         >
-          {navItems.map(({ to, label, icon: Icon }) => (
+          {visibleItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -83,6 +92,17 @@ export default function Sidebar({ open, onClose }) {
             </NavLink>
           ))}
         </nav>
+
+        <div className="border-t border-line p-3">
+          <button
+            type="button"
+            onClick={logout}
+            className="flex w-full items-center gap-3 rounded-md px-3 py-3 text-sm font-medium text-muted transition-colors hover:bg-sage-50 hover:text-ink md:py-2.5"
+          >
+            <LogOut size={18} />
+            Log out
+          </button>
+        </div>
       </aside>
     </>
   );

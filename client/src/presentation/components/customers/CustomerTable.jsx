@@ -1,4 +1,4 @@
-import { Eye, Pencil, Trash2 } from "lucide-react";
+import { Eye, Pencil } from "lucide-react";
 import Card from "../ui/Card.jsx";
 import IconButton from "../ui/IconButton.jsx";
 import { formatShortDate } from "../../../business/utils/format.js";
@@ -14,7 +14,6 @@ export default function CustomerTable({
   emptyMessage,
   onView,
   onEdit,
-  onDelete,
 }) {
   return (
     <Card bodyClassName="p-0">
@@ -65,13 +64,6 @@ export default function CustomerTable({
                         onClick={() => onEdit(customer)}
                       >
                         <Pencil size={18} />
-                      </IconButton>
-                      <IconButton
-                        label={`Delete ${customer.id}`}
-                        danger
-                        onClick={() => onDelete(customer)}
-                      >
-                        <Trash2 size={18} />
                       </IconButton>
                     </div>
                   </td>

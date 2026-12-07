@@ -20,11 +20,13 @@ function Detail({ label, className = "", children }) {
 }
 
 // Shows everything about one service. "service.appointmentCount" was added by the business layer.
+// Only the admin (canManage) gets the Edit and Make Active / Make Inactive buttons.
 export default function ServiceDetailsModal({
   service,
+  canManage,
   onClose,
   onEdit,
-  onDelete,
+  onToggleStatus,
 }) {
   return (
     <Modal
@@ -36,12 +38,19 @@ export default function ServiceDetailsModal({
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
-          <Button variant="secondary" onClick={() => onEdit(service)}>
-            Edit
-          </Button>
-          <Button variant="danger-outline" onClick={() => onDelete(service)}>
-            Delete
-          </Button>
+          {canManage && (
+            <>
+              <Button variant="secondary" onClick={() => onEdit(service)}>
+                Edit
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => onToggleStatus(service)}
+              >
+                {service.active ? "Make Inactive" : "Make Active"}
+              </Button>
+            </>
+          )}
         </>
       }
     >

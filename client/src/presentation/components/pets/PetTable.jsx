@@ -1,4 +1,4 @@
-import { Eye, Pencil, Trash2 } from "lucide-react";
+import { Eye, Pencil } from "lucide-react";
 import Card from "../ui/Card.jsx";
 import IconButton from "../ui/IconButton.jsx";
 import { formatAge } from "../../../business/utils/format.js";
@@ -10,13 +10,7 @@ const tdClass = "whitespace-nowrap px-4 py-3";
 // The pets table. The Owner column shows the owner's name with their contact number underneath,
 // so staff can tell owners with the same name apart and call them straight away.
 // On small screens the table keeps a minimum width and the card scrolls sideways.
-export default function PetTable({
-  pets,
-  emptyMessage,
-  onView,
-  onEdit,
-  onDelete,
-}) {
+export default function PetTable({ pets, emptyMessage, onView, onEdit }) {
   return (
     <Card bodyClassName="p-0">
       {pets.length === 0 ? (
@@ -69,13 +63,6 @@ export default function PetTable({
                         onClick={() => onEdit(pet)}
                       >
                         <Pencil size={18} />
-                      </IconButton>
-                      <IconButton
-                        label={`Delete ${pet.id}`}
-                        danger
-                        onClick={() => onDelete(pet)}
-                      >
-                        <Trash2 size={18} />
                       </IconButton>
                     </div>
                   </td>

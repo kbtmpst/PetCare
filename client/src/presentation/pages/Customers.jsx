@@ -3,8 +3,6 @@ import { PawPrint, Plus, UserCheck, UserPlus, Users } from "lucide-react";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import StatCard from "../components/ui/StatCard.jsx";
 import Button from "../components/ui/Button.jsx";
-import ConfirmDialog from "../components/ui/ConfirmDialog.jsx";
-import MessageDialog from "../components/ui/MessageDialog.jsx";
 import NoticeBanner from "../components/ui/NoticeBanner.jsx";
 import CustomerFilters from "../components/customers/CustomerFilters.jsx";
 import CustomerTable from "../components/customers/CustomerTable.jsx";
@@ -12,18 +10,19 @@ import CustomerFormModal from "../components/customers/CustomerFormModal.jsx";
 import CustomerDetailsModal from "../components/customers/CustomerDetailsModal.jsx";
 import {
   CUSTOMER_SORT_OPTIONS,
-  checkCustomerDeletion,
   createCustomer,
-  deleteCustomer,
   filterCustomers,
   getCustomerList,
   getCustomerSummary,
   sortCustomers,
   updateCustomer,
-} from "../../business/services/customerService.js";
+} from "../../business/services/customerApiService.js";
 
 const NO_FILTERS = { search: "", sort: "name" };
+const SAVE_FAILED_MESSAGE =
+  "Something went wrong while saving. Please try again.";
 
+// This page is only reachable by admin and staff (App.jsx guards it). The backend still checks every request.
 export default function Customers() {
   // ---- STATE: everything this page needs to remember --------------------------------------------
   const [customers, setCustomers] = useState([]); // the full list from the business layer
@@ -35,21 +34,66 @@ export default function Customers() {
   const [showForm, setShowForm] = useState(false); // is the add/edit form open?
   const [editingCustomer, setEditingCustomer] = useState(null); // null = adding a new customer
   const [selectedId, setSelectedId] = useState(null); // which customer's details are open
-  const [deleteTarget, setDeleteTarget] = useState(null); // which customer we are asking to delete
-  const [blockedMessage, setBlockedMessage] = useState(null); // { title, text } when a delete is not allowed
   const [notice, setNotice] = useState(null); // { type: "success" | "error", text } message banner
+  // Set when a change WAS saved but the list could not be read again: { savedText, retryFailed }.
+  // It stays on the screen (with a Retry button) until the list has been loaded again.
+  const [refreshProblem, setRefreshProblem] = useState(null);
+  const [retryingRefresh, setRetryingRefresh] = useState(false); // true while "Retry" is loading the list
 
-  // ---- Load data once when the page opens -------------------------------------------------------
-  useEffect(() => {
+  // ---- Load data when the page opens (and again when "Try again" is clicked) --------------------
+  function loadCustomers() {
+    setLoading(true);
+    setLoadError("");
     getCustomerList()
       .then(setCustomers)
-      .catch(() => setLoadError("Could not load customers. Please try again."))
+      .catch((error) => {
+        // The messages of ApiError are written for users ("Cannot reach the server..."). Anything else is generic.
+        setLoadError(
+          error?.name === "ApiError"
+            ? error.message
+            : "Could not load customers. Please try again.",
+        );
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }
+
+  useEffect(() => {
+    loadCustomers();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Helpers ----------------------------------------------------------------------------------
-  async function reloadCustomers() {
-    setCustomers(await getCustomerList());
+
+  // After every change we read the list again, so the pet counts and the summary cards stay correct.
+  // If only that refresh fails, the change itself WAS saved. The page says so and offers a Retry button
+  // (see retryRefresh below) instead of reporting a failed save.
+  async function refreshAfterChange(successText) {
+    try {
+      setCustomers(await getCustomerList());
+      setRefreshProblem(null);
+      setNotice({ type: "success", text: successText });
+    } catch {
+      setNotice(null);
+      setRefreshProblem({ savedText: successText, retryFailed: false });
+    }
+  }
+
+  // The Retry button: reads the customer list again. If it works, the list is updated and the warning goes away.
+  // If it fails again, the warning stays (with an extra sentence) so the user can try once more.
+  async function retryRefresh() {
+    if (retryingRefresh) return; // ignore a second click while the first retry is still running
+    setRetryingRefresh(true);
+    try {
+      const freshList = await getCustomerList();
+      setCustomers(freshList);
+      setNotice({
+        type: "success",
+        text: `${refreshProblem.savedText} The customer list is now up to date.`,
+      });
+      setRefreshProblem(null);
+    } catch {
+      setRefreshProblem((current) => ({ ...current, retryFailed: true }));
+    }
+    setRetryingRefresh(false);
   }
 
   function openNewForm() {
@@ -72,59 +116,40 @@ export default function Customers() {
 
   // Called by the form. Returns the result so the form can show error messages.
   async function handleSave(form) {
-    const result = editingCustomer
-      ? await updateCustomer(editingCustomer.id, form)
-      : await createCustomer(form);
+    const isEditing = Boolean(editingCustomer);
 
-    if (result.ok) {
-      await reloadCustomers();
-      setNotice({
-        type: "success",
-        text: `Customer ${result.customer.id} ${editingCustomer ? "updated" : "added"}.`,
-      });
-      closeForm();
+    let result;
+    try {
+      result = isEditing
+        ? await updateCustomer(editingCustomer.id, form)
+        : await createCustomer(form);
+    } catch {
+      return { ok: false, errors: { general: SAVE_FAILED_MESSAGE } };
     }
+    if (!result.ok) return result;
+
+    await refreshAfterChange(
+      `Customer "${result.customer.fullName}" ${isEditing ? "updated" : "added"}.`,
+    );
+    closeForm();
     return result;
   }
 
-  // Step 1 of deleting: ask the business layer if it is allowed. If not, explain why. If yes, ask to confirm.
-  async function askToDelete(customer) {
-    setSelectedId(null); // close the details window if it was open
-    const check = await checkCustomerDeletion(customer.id);
-    if (check.allowed) {
-      setDeleteTarget(customer);
-    } else {
-      setBlockedMessage({
-        title: "Customer cannot be deleted",
-        text: check.reason,
-      });
-    }
-  }
-
-  // Step 2 of deleting: the user confirmed.
-  async function handleConfirmDelete() {
-    const target = deleteTarget;
-    setDeleteTarget(null);
-
-    const result = await deleteCustomer(target.id);
-    if (result.ok) {
-      await reloadCustomers();
-      setNotice({
-        type: "success",
-        text: `Customer ${target.id} (${target.fullName}) was deleted.`,
-      });
-    } else {
-      setBlockedMessage({
-        title: "Customer cannot be deleted",
-        text: result.error,
-      });
-    }
-  }
-
   // ---- Loading and error screens ----------------------------------------------------------------
-  if (loadError) return <p className="text-sm text-red-700">{loadError}</p>;
   if (loading)
     return <p className="text-sm text-muted">Loading customers...</p>;
+  if (loadError) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-red-700" role="alert">
+          {loadError}
+        </p>
+        <Button variant="secondary" onClick={loadCustomers}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
   // ---- Values worked out from state on every render ---------------------------------------------
   const summary = getCustomerSummary(customers);
@@ -155,6 +180,30 @@ export default function Customers() {
       </PageHeader>
 
       <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      {/* The change was saved, but the list could not be loaded again. This stays until Retry works. */}
+      {refreshProblem && (
+        <div
+          role="status"
+          className="mb-4 flex flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p>
+            {refreshProblem.savedText} The change was saved successfully, but
+            the customer list could not be refreshed, so what you see may be out
+            of date.
+            {refreshProblem.retryFailed &&
+              " The list still could not be loaded. Please check your connection and try again."}
+          </p>
+          <Button
+            variant="secondary"
+            onClick={retryRefresh}
+            disabled={retryingRefresh}
+            className="shrink-0"
+          >
+            {retryingRefresh ? "Retrying..." : "Retry"}
+          </Button>
+        </div>
+      )}
 
       {/* Summary cards: 2 columns on phones, tablets and laptops, 4 columns on desktop. */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -202,7 +251,6 @@ export default function Customers() {
           emptyMessage={emptyMessage}
           onView={(customer) => setSelectedId(customer.id)}
           onEdit={openEditForm}
-          onDelete={askToDelete}
         />
       </div>
 
@@ -220,26 +268,6 @@ export default function Customers() {
           customer={selectedCustomer}
           onClose={() => setSelectedId(null)}
           onEdit={openEditForm}
-          onDelete={askToDelete}
-        />
-      )}
-
-      {deleteTarget && (
-        <ConfirmDialog
-          title="Delete customer?"
-          message={`Delete ${deleteTarget.fullName} (${deleteTarget.id})? This cannot be undone.`}
-          confirmLabel="Delete Customer"
-          cancelLabel="Keep Customer"
-          onConfirm={handleConfirmDelete}
-          onCancel={() => setDeleteTarget(null)}
-        />
-      )}
-
-      {blockedMessage && (
-        <MessageDialog
-          title={blockedMessage.title}
-          message={blockedMessage.text}
-          onClose={() => setBlockedMessage(null)}
         />
       )}
     </>

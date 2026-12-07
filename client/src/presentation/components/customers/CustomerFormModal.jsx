@@ -28,8 +28,13 @@ function toFormValues(customer) {
   };
 }
 
-export default function CustomerFormModal({ customer, onSave, onClose }) {
-  // STATE: what is typed in the form, the error messages, and whether we are saving right now.
+//   title:    optional. Replaces the default title ("New Customer" / "Edit Customer 5"), for example on the Profile page
+export default function CustomerFormModal({
+  customer,
+  title,
+  onSave,
+  onClose,
+}) {
   const [form, setForm] = useState(() => toFormValues(customer));
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -52,7 +57,9 @@ export default function CustomerFormModal({ customer, onSave, onClose }) {
 
   return (
     <Modal
-      title={isEditing ? `Edit Customer ${customer.id}` : "New Customer"}
+      title={
+        title ?? (isEditing ? `Edit Customer ${customer.id}` : "New Customer")
+      }
       size="md"
       onClose={onClose}
       closeOnBackgroundClick={false}
